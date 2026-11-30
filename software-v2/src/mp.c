@@ -148,6 +148,7 @@ void script_init(void *stack_top)
 {
     mp_embed_init(&heap[0], sizeof(heap), stack_top); //pass the pointer, not the value
     setup_api();
+    pyexec_event_repl_init();
     printf("script (%u bytes):\n%s\n---\n", (unsigned)strlen(user_script), user_script);
     mp_embed_exec_str(user_script);
     call_py(qstr_from_str("init"));
@@ -242,4 +243,37 @@ mp_lexer_t *mp_lexer_new_from_file(qstr filename) {
     };
 
     return mp_lexer_new(filename, mp_reader);
+}
+
+
+
+void mp_hal_stdout_tx_strn_cooked(const char *str, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        if (str[i] == '\n') {
+            mp_hal_stdout_tx_strn("\r", 1);
+        }
+        mp_hal_stdout_tx_strn(&str[i], 1);
+    }
+}
+
+void mp_hal_stdout_tx_str(const char *str) {
+    mp_hal_stdout_tx_strn(str, strlen(str));
+}
+
+void repl_rx_byte(uint8_t c) {
+    if (c == mp_interrupt_char) {
+        mp_sched_keyboard_interrupt(); 
+        return;
+    }
+    if (pyexec_event_repl_process_char(c)) {
+        //this means that its been processed by the repl and worked.
+    }
+}
+
+void mp_poll(void){
+    int c;
+    while ((c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
+        repl_rx_byte((uint8_t)c);
+    }
+    mp_handle_pending(true);
 }

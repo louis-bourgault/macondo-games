@@ -34,3 +34,10 @@
 #define MICROPY_PY_SYS_EXIT            (0)
 #define MICROPY_PY_SYS_MAXSIZE         (0)
 #define MICROPY_PY_SYS_STDFILES        (0)
+
+#define MICROPY_HELPER_REPL          (1)
+#define MICROPY_REPL_EVENT_DRIVEN    (1)
+#define MICROPY_USE_READLINE         (1) 
+#define MICROPY_KBD_EXCEPTION        (1)   
+#define MICROPY_ENABLE_SCHEDULER     (1)
+#define MICROPY_REPL_AUTO_INDENT     (1) 

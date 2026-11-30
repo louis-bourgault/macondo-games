@@ -87,10 +87,11 @@ printf("raw erase done\n");
 
     while (true)
     {
-        sleep_ms(100);
+        mp_poll();
         input_update();
         script_update();
         display_present();
+        sleep_ms(100);
     }
     script_deinit();
     return 0;
