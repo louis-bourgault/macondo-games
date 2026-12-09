@@ -3,6 +3,10 @@
 #include "display.h"
 #include "input.h"
 #include "py/runtime.h"
+#include "shared/runtime/pyexec.h"
+#include "shared/runtime/interrupt_char.h"
+#include "pico/stdio.h"
+#include "pico/error.h"
 // #include "py/mprint.h"
 #include "py/nlr.h"
 #include <stdio.h>
@@ -247,18 +251,18 @@ mp_lexer_t *mp_lexer_new_from_file(qstr filename) {
 
 
 
-void mp_hal_stdout_tx_strn_cooked(const char *str, size_t len) {
-    for (size_t i = 0; i < len; i++) {
-        if (str[i] == '\n') {
-            mp_hal_stdout_tx_strn("\r", 1);
-        }
-        mp_hal_stdout_tx_strn(&str[i], 1);
-    }
-}
+// void mp_hal_stdout_tx_strn_cooked(const char *str, size_t len) {
+//     for (size_t i = 0; i < len; i++) {
+//         if (str[i] == '\n') {
+//             mp_hal_stdout_tx_strn("\r", 1);
+//         }
+//         mp_hal_stdout_tx_strn(&str[i], 1);
+//     }
+// }
 
-void mp_hal_stdout_tx_str(const char *str) {
-    mp_hal_stdout_tx_strn(str, strlen(str));
-}
+// void mp_hal_stdout_tx_str(const char *str) {
+//     mp_hal_stdout_tx_strn(str, strlen(str));
+// }
 
 void repl_rx_byte(uint8_t c) {
     if (c == mp_interrupt_char) {

@@ -40,4 +40,7 @@
 #define MICROPY_USE_READLINE         (1) 
 #define MICROPY_KBD_EXCEPTION        (1)   
 #define MICROPY_ENABLE_SCHEDULER     (1)
-#define MICROPY_REPL_AUTO_INDENT     (1) 
+#define MICROPY_REPL_AUTO_INDENT     (1)
+
+#define MP_STATE_PORT MP_STATE_VM
+void mp_hal_set_interrupt_char(int c);
