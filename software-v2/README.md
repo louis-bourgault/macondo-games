@@ -23,6 +23,15 @@ secnd pass - what is the most optimal dirty rect to add it to at this point
     
 if we make a rectangle larger - chain reaction, see if some other 
 
+## Filesystem uploads
+
+ `file_begin(filename, expected_size)`, `file_write(upload_id, offset, data)`, `file_end(upload_id)`, and `file_cancel(upload_id)`. are in the ferret module
+ `data` must be a bytes buffer containing base64. you can do this with b"your_base64" in the python thingy
+ 
+ base64 sets of 4 may span calls. `offset` and `expected_size` count decoded file bytes, and `file_write` returns the number of decoded bytes written (which can be zero if the chunk only contains an incomplete quartet).
+
+one upload at a time. beginning an upload gets rid of what was already there (might change this in future)
+
 # Monitoring serial
 the thing shows up as a serial port that you can connect to. it gives you 3 seconds to connect on boot, and then runs the program
 

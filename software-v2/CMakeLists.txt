@@ -49,6 +49,7 @@ add_executable(ferret
     src/display.c
     src/input.c
     src/mp.c
+    src/program.c
     src/fs.c
     src/mphalport.c
     

@@ -2,6 +2,7 @@
 #include "port/micropython_embed.h"
 #include "display.h"
 #include "input.h"
+#include "program.h"
 #include "py/runtime.h"
 #include "shared/runtime/pyexec.h"
 #include "shared/runtime/interrupt_char.h"
@@ -100,6 +101,65 @@ static mp_obj_t py_button_just_released(mp_obj_t button)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(py_button_just_released_obj, py_button_just_released);
 
+static uint32_t py_get_nonnegative_uint32(mp_obj_t obj)
+{
+    mp_int_t value = mp_obj_get_int(obj);
+    if (value < 0 || (uint64_t)value > UINT32_MAX) {
+        mp_raise_ValueError(MP_ERROR_TEXT("value must fit in an unsigned 32-bit integer"));
+    }
+    return (uint32_t)value;
+}
+
+static mp_obj_t py_file_begin(mp_obj_t filename_obj, mp_obj_t expected_size_obj)
+{
+    const char *filename = mp_obj_str_get_str(filename_obj);
+    uint32_t expected_size = py_get_nonnegative_uint32(expected_size_obj);
+    uint32_t upload_id;
+    int result = file_begin(filename, expected_size, &upload_id);
+    if (result < 0) {
+        mp_raise_OSError(-result);
+    }
+    return mp_obj_new_int(upload_id);
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(py_file_begin_obj, py_file_begin);
+
+static mp_obj_t py_file_write(size_t n_args, const mp_obj_t *args)
+{
+    (void)n_args;
+    uint32_t upload_id = py_get_nonnegative_uint32(args[0]);
+    uint32_t offset = py_get_nonnegative_uint32(args[1]);
+    mp_buffer_info_t bufinfo;
+    mp_get_buffer_raise(args[2], &bufinfo, MP_BUFFER_READ);
+    int result = file_write(upload_id, offset, bufinfo.buf, bufinfo.len);
+    if (result < 0) {
+        mp_raise_OSError(-result);
+    }
+    return mp_obj_new_int(result);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(py_file_write_obj, 3, 3, py_file_write);
+
+static mp_obj_t py_file_end(mp_obj_t upload_id_obj)
+{
+    uint32_t upload_id = py_get_nonnegative_uint32(upload_id_obj);
+    int result = file_end(upload_id);
+    if (result < 0) {
+        mp_raise_OSError(-result);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(py_file_end_obj, py_file_end);
+
+static mp_obj_t py_file_cancel(mp_obj_t upload_id_obj)
+{
+    uint32_t upload_id = py_get_nonnegative_uint32(upload_id_obj);
+    int result = file_cancel(upload_id);
+    if (result < 0) {
+        mp_raise_OSError(-result);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(py_file_cancel_obj, py_file_cancel);
+
 
 typedef struct { const char *name; mp_obj_t fn; } api_fn_t;
 typedef struct { const char *name; int value; } api_const_t;
@@ -111,6 +171,10 @@ static const api_fn_t api_fns[] = {
     { "button_pressed",       MP_OBJ_FROM_PTR(&py_button_pressed_obj) },
     { "button_just_pressed",  MP_OBJ_FROM_PTR(&py_button_just_pressed_obj) },
     { "button_just_released", MP_OBJ_FROM_PTR(&py_button_just_released_obj) },
+    { "file_begin",           MP_OBJ_FROM_PTR(&py_file_begin_obj) },
+    { "file_write",           MP_OBJ_FROM_PTR(&py_file_write_obj) },
+    { "file_end",             MP_OBJ_FROM_PTR(&py_file_end_obj) },
+    { "file_cancel",          MP_OBJ_FROM_PTR(&py_file_cancel_obj) },
 };
 
 static const api_const_t api_consts[] = {
