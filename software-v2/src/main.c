@@ -22,11 +22,11 @@ int main(void)
 
     printf("Booting...\n");
 
-    printf("raw erase...\n");
-uint32_t ints = save_and_disable_interrupts();
-flash_range_erase(2 * 1024 * 1024, 4096);
-restore_interrupts(ints);
-printf("raw erase done\n");
+//     printf("raw erase...\n");
+// uint32_t ints = save_and_disable_interrupts();
+// flash_range_erase(2 * 1024 * 1024, 4096);
+// restore_interrupts(ints);
+// printf("raw erase done\n");
 
     sleep_ms(100); // wait for the display to be ready, can probably lower this though
     display_init();

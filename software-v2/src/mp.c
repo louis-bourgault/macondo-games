@@ -36,7 +36,7 @@ static const char user_script[] =
 "    fill()\n"
 "    \n"
 "def update():\n"
-"    print('micropython is alive weewoo')\n";
+"    pass\n";
 
 
 

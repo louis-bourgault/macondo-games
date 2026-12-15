@@ -9,8 +9,8 @@
 
 #include <stdio.h>
 
-#define FS_OFFSET (1 * 1024 * 1024)
-#define FS_SIZE (14 * 1024 * 1024) //14MB for images and scripts, 2mb for C firmware.
+#define FS_OFFSET (4 * 1024 * 1024)
+#define FS_SIZE (12 * 1024 * 1024) //12MB for images and scripts, 4mb for C firmware.
 
 typedef struct {
     uint32_t offset;
