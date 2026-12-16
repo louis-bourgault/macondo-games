@@ -31,13 +31,7 @@ static char heap[32 * 1024];
 // "    print('micropython is alive weewoo')\n";
 
 static const char user_script[] =
-"from ferret import *\n"
-"from test import *\n"
-"def init():\n"
-"    fill()\n"
-"    \n"
-"def update():\n"
-"    pass\n";
+"from main import init, update\n";
 
 
 
@@ -223,7 +217,7 @@ void script_init(void *stack_top)
 }
 
 void script_update(void) {
-    call_py(qstr_from_str("update"));
+    call_py(qstr_from_str("update(0.1)")); //delta seconds hardcoded for now
 }
 
 void script_deinit()

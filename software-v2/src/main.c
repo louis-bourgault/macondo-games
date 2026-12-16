@@ -42,30 +42,39 @@ int main(void)
         return 1;
     }
     //test script to see if importing works
-    static const char str[] =
-        "from ferret import *\n"
-        "def fill():\n"
-        "    fill_display(0xF800)\n"
-        "    \n";
-    lfs_file_t file;
-    int err;
-    printf("writing test script to filesystem...\n");
-    err = lfs_file_open(&lfs, &file, "/test.py", LFS_O_WRONLY | LFS_O_CREAT);
+    // static const char str[] =
+    //     "from ferret import *\n"
+    //     "def fill():\n"
+    //     "    fill_display(0xF800)\n"
+    //     "    \n";
+    // lfs_file_t file;
+    // int err;
+    // printf("writing test script to filesystem...\n");
+    // err = lfs_file_open(&lfs, &file, "/test.py", LFS_O_WRONLY | LFS_O_CREAT);
     
-    if (err != 0)
-    {
-        printf("prob with file: %d\n", err);
-        return 1;
-    }
-    lfs_ssize_t written = lfs_file_write(&lfs, &file, str, strlen(str));
-    if (written < 0)
-    {
-        printf("prob writing to file: %d\n", written);
-        return 1;
-    }
-    printf("wrote %d bytes to /test.py\n", (int)written);
+    // if (err != 0)
+    // {
+    //     printf("prob with file: %d\n", err);
+    //     return 1;
+    // }
+    // lfs_ssize_t written = lfs_file_write(&lfs, &file, str, strlen(str));
+    // if (written < 0)
+    // {
+    //     printf("prob writing to file: %d\n", written);
+    //     return 1;
+    // }
+    // printf("wrote %d bytes to /test.py\n", (int)written);
 
-    lfs_file_close(&lfs, &file);
+    // lfs_file_close(&lfs, &file);
+
+    int err := lfs_stat(&lfs, "/main.py", NULL);
+    if (err != 0) {
+        if (err == LFS_NO_ENT) {
+            println("main.py not found");
+            //TODO: put either a default script there, or put text on the screen saying to put script there
+        }
+    } 
+    
     script_init(&stack_top);
     display_present();
 
