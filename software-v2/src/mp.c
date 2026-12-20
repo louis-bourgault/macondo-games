@@ -165,6 +165,28 @@ static mp_obj_t py_file_cancel(mp_obj_t upload_id_obj)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(py_file_cancel_obj, py_file_cancel);
 
+static char file_manifest_buffer[PROGRAM_MANIFEST_MAX];
+
+static mp_obj_t py_file_manifest(void)
+{
+    int result = file_manifest(file_manifest_buffer, sizeof(file_manifest_buffer));
+    if (result < 0) {
+        mp_raise_OSError(-result);
+    }
+    return mp_obj_new_str(file_manifest_buffer, (size_t)result);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(py_file_manifest_obj, py_file_manifest);
+
+static mp_obj_t py_file_delete(mp_obj_t filename_obj)
+{
+    int result = file_delete(mp_obj_str_get_str(filename_obj));
+    if (result < 0) {
+        mp_raise_OSError(-result);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(py_file_delete_obj, py_file_delete);
+
 
 typedef struct { const char *name; mp_obj_t fn; } api_fn_t;
 typedef struct { const char *name; int value; } api_const_t;
@@ -181,6 +203,8 @@ static const api_fn_t api_fns[] = {
     { "file_write",           MP_OBJ_FROM_PTR(&py_file_write_obj) },
     { "file_end",             MP_OBJ_FROM_PTR(&py_file_end_obj) },
     { "file_cancel",          MP_OBJ_FROM_PTR(&py_file_cancel_obj) },
+    { "file_manifest",        MP_OBJ_FROM_PTR(&py_file_manifest_obj) },
+    { "file_delete",          MP_OBJ_FROM_PTR(&py_file_delete_obj) },
 };
 
 static const api_const_t api_consts[] = {

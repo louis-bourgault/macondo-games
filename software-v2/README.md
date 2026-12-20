@@ -25,12 +25,18 @@ if we make a rectangle larger - chain reaction, see if some other
 
 ## Filesystem uploads
 
- `file_begin(filename, expected_size)`, `file_write(upload_id, offset, data)`, `file_end(upload_id)`, and `file_cancel(upload_id)`. are in the ferret module
+ `file_begin(filename, expected_size)`, `file_write(upload_id, offset, data)`, `file_end(upload_id)`, `file_cancel(upload_id)`, `file_manifest()`, and `file_delete(filename)` are in the ferret module.
+ File names are bare root-level Python identifiers ending in `.py` (for example, `main.py`). `file_manifest()` returns those names, one per line. Uploads are transactional: a new file replaces the old one only after a successful `file_end`; cancellation and malformed/incomplete uploads discard their temporary data.
  `data` must be a bytes buffer containing base64. you can do this with b"your_base64" in the python thingy
  
  base64 sets of 4 may span calls. `offset` and `expected_size` count decoded file bytes, and `file_write` returns the number of decoded bytes written (which can be zero if the chunk only contains an incomplete quartet).
 
-one upload at a time. beginning an upload gets rid of what was already there (might change this in future)
+One upload at a time. Source files are limited to 16 KiB.
+
+Raw RGB565 image assets use the same upload calls with a filename of
+`/img/<image-name>`. Image names cannot contain path separators, and the editor
+limits images to 240×240 pixels (115200 bytes). They are not included in the
+Python file manifest or accepted by `file_delete`.
 
 # Monitoring serial
 the thing shows up as a serial port that you can connect to. it gives you 3 seconds to connect on boot, and then runs the program

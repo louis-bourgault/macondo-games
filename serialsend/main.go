@@ -19,6 +19,7 @@ import (
 const (
 	baudRate       = 115200
 	chunkSize      = 90
+	maxFileSize    = 16 * 1024
 	readTimeout    = 100 * time.Millisecond
 	startupTimeout = 30 * time.Second
 	commandTimeout = 15 * time.Second
@@ -84,10 +85,13 @@ func run() error {
 		return fmt.Errorf("read directory %q: %w", dir, err)
 	}
 
-	sent := 0
+	localFiles := make(map[string][]byte)
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".py") {
 			continue
+		}
+		if !validCodeFileName(entry.Name()) {
+			return fmt.Errorf("invalid Python filename %q", entry.Name())
 		}
 
 		path := filepath.Join(dir, entry.Name())
@@ -95,19 +99,49 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("read %q: %w", path, err)
 		}
-
-		if err := device.sendFile(entry.Name(), data); err != nil {
-			return fmt.Errorf("send %q: %w", path, err)
+		if len(data) > maxFileSize {
+			return fmt.Errorf("%q exceeds the %d-byte device limit", path, maxFileSize)
 		}
-		sent++
+		localFiles[entry.Name()] = data
 	}
 
-	if sent == 0 {
+	existingFiles, err := device.fileManifest()
+	if err != nil {
+		return fmt.Errorf("read device file manifest: %w", err)
+	}
+
+	for name, data := range localFiles {
+		if err := device.sendFile(name, data); err != nil {
+			return fmt.Errorf("send %q: %w", name, err)
+		}
+	}
+	for name := range existingFiles {
+		if _, wanted := localFiles[name]; wanted {
+			continue
+		}
+		if _, err := device.command(fmt.Sprintf("ferret.file_delete(%s)", strconv.Quote(name))); err != nil {
+			return fmt.Errorf("delete stale device file %q: %w", name, err)
+		}
+	}
+
+	if len(localFiles) == 0 {
 		fmt.Printf("No .py files found in %s\n", dir)
 	} else {
-		fmt.Printf("Sent %d file(s).\n", sent)
+		fmt.Printf("Synced %d file(s).\n", len(localFiles))
 	}
 	return nil
+}
+
+func validCodeFileName(name string) bool {
+	if !strings.HasSuffix(name, ".py") || len(name) <= len(".py") || len(name) > 255 {
+		return false
+	}
+	for i, c := range name[:len(name)-len(".py")] {
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (i > 0 && c >= '0' && c <= '9')) {
+			return false
+		}
+	}
+	return true
 }
 
 func findDevicePort() (string, error) {
@@ -207,8 +241,39 @@ func (r *repl) integerCommand(command string) (int, error) {
 	return 0, fmt.Errorf("could not read integer result from REPL:\n%s", strings.TrimSpace(output))
 }
 
+// fileManifest uses line-delimited bare filenames. The delimiters make this
+// robust against the REPL echoing the command itself.
+func (r *repl) fileManifest() (map[string]struct{}, error) {
+	const begin = "__SERIALSEND_MANIFEST_BEGIN__"
+	const end = "__SERIALSEND_MANIFEST_END__"
+	output, err := r.command(fmt.Sprintf("print(%s); print(ferret.file_manifest(), end=''); print(%s)", strconv.Quote(begin), strconv.Quote(end)))
+	if err != nil {
+		return nil, err
+	}
+	start := strings.LastIndex(output, begin)
+	finish := strings.LastIndex(output, end)
+	if start < 0 || finish < start {
+		return nil, fmt.Errorf("unreadable manifest response: %q", output)
+	}
+	files := make(map[string]struct{})
+	for _, line := range strings.Split(output[start+len(begin):finish], "\n") {
+		name := strings.TrimSpace(line)
+		if name == "" {
+			continue
+		}
+		if !validCodeFileName(name) {
+			return nil, fmt.Errorf("manifest contains invalid filename %q", name)
+		}
+		if _, duplicate := files[name]; duplicate {
+			return nil, fmt.Errorf("manifest contains duplicate filename %q", name)
+		}
+		files[name] = struct{}{}
+	}
+	return files, nil
+}
+
 func (r *repl) sendFile(name string, data []byte) (resultErr error) {
-	filename := strconv.Quote("/" + name)
+	filename := strconv.Quote(name)
 	begin := fmt.Sprintf("print(ferret.file_begin(%s, %d))", filename, len(data))
 	uploadID, err := r.integerCommand(begin)
 	if err != nil {

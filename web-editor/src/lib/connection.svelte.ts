@@ -6,7 +6,7 @@ const MAX_CODE_FILE_BYTES = 16 * 1024;
 const CODE_FILE_NAME = /^[A-Za-z_][A-Za-z0-9_]*\.py$/;
 
 export function isValidCodeFileName(name: string): boolean {
-	return CODE_FILE_NAME.test(name);
+	return name.length <= 255 && CODE_FILE_NAME.test(name);
 }
 
 export class WebSerialConnection {
@@ -82,28 +82,16 @@ export class WebSerialConnection {
 		this.attached = true;
 	}
 
-	// FNV-1a 32-bit checksum, simple and fast, not cryptographically secure
-	private generateChecksum(str: string): string {
-		let hash = 0x811c9dc5;
-
-		for (let i = 0; i < str.length; i++) {
-			hash ^= str.charCodeAt(i);
-			hash = Math.imul(hash, 0x01000193);
-		}
-
-		return (hash >>> 0).toString(16).padStart(8, '0');
-	}
-
-	private imageNameLiteral(name: string): string {
-		// JSON string escaping is also valid Python string-literal escaping for the
-		// names accepted by the firmware.
-		return JSON.stringify(name);
-	}
-
 	private validateImages(imgs: ImageFile[]) {
 		const names = new Set<string>();
 		for (const img of imgs) {
-			if (!img.name || /[\\/:,\r\n]/.test(img.name) || img.name === '.' || img.name === '..') {
+			if (
+				!img.name ||
+				new TextEncoder().encode(img.name).length > 252 ||
+				/[\\/:,\r\n]/.test(img.name) ||
+				img.name === '.' ||
+				img.name === '..'
+			) {
 				throw new Error(`Image name "${img.name}" is invalid.`);
 			}
 			if (names.has(img.name)) {
@@ -165,6 +153,23 @@ export class WebSerialConnection {
 		return btoa(binary);
 	}
 
+	private base64ToBytes(base64: string): Uint8Array {
+		const binary = atob(base64);
+		const bytes = new Uint8Array(binary.length);
+		for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+		return bytes;
+	}
+
+	private async fileIntegerCall(call: string, operation: string): Promise<number> {
+		const marker = '__FERRET_FILE_RESULT__';
+		const response = await this.pasteAndRun(`import ferret\nprint("${marker}", ${call})\n`);
+		const match = response.slice(response.lastIndexOf(marker)).match(
+			new RegExp(`${marker}\\s+(-?\\d+)`)
+		);
+		if (!match) throw new Error(`device returned no ${operation} result`);
+		return Number(match[1]);
+	}
+
 	private async getDeviceCodeFiles(): Promise<Set<string>> {
 		const begin = '__FERRET_CODE_FILES_BEGIN__';
 		const end = '__FERRET_CODE_FILES_END__';
@@ -178,13 +183,16 @@ export class WebSerialConnection {
 		if (start < 0 || finish < start) {
 			throw new Error('device returned an unreadable code-file manifest');
 		}
-		return new Set(
-			response
-				.slice(start + begin.length, finish)
-				.split(/\r?\n/)
-				.map((name) => name.trim())
-				.filter(Boolean)
-		);
+		const files = new Set<string>();
+		for (const rawName of response.slice(start + begin.length, finish).split(/\r?\n/)) {
+			const name = rawName.trim();
+			if (!name) continue;
+			if (!isValidCodeFileName(name) || files.has(name)) {
+				throw new Error('device returned an invalid code-file manifest');
+			}
+			files.add(name);
+		}
+		return files;
 	}
 
 	private async syncCodeFiles(projectData: ProjectData) {
@@ -202,100 +210,19 @@ export class WebSerialConnection {
 		const wantedFiles = new Set(projectData.codeFiles.map((file) => file.name));
 		for (const filename of existingFiles) {
 			if (!wantedFiles.has(filename)) {
-				await this.pasteAndRun(`import ferret\nferret.delete_file(${JSON.stringify(filename)})\n`);
+				await this.pasteAndRun(`import ferret\nferret.file_delete(${JSON.stringify(filename)})\n`);
 			}
 		}
 	}
 
 	public async syncImages(imgs: ImageFile[]) {
-		console.log('received images to sync', imgs);
 		this.validateImages(imgs);
-
-		// Stop whatever is running so the REPL is responsive, then read the
-		// image manifest that the firmware keeps on its own filesystem.
 		await this.controlC();
 		await this.delay(100);
 		await this.controlC();
 		await this.delay(100);
-		// Note where output ends before querying the manifest so we only parse
-		// the response to THIS query. connection.output accumulates the whole
-		// session (including the controlC prompts above), so splitting on the
-		// first '>>> ' would grab the stale bytes between the first two prompts.
-		const manifestStart = this.output.length;
-		await this.pasteAndRun(`import ferret\nprint(ferret.image_manifest())\n`);
-
-		const existingImagesData = this.output.slice(manifestStart);
-		console.log('existing images data', existingImagesData);
-
-		const existingImagesMap = new Map<
-			string,
-			{ width: number; height: number; checksum: string }
-		>();
-		for (const rawLine of existingImagesData.split('\n')) {
-			// trim so a trailing \r (the device sends CRLF) doesn't corrupt the checksum
-			const [name, widthStr, heightStr, checksum] = rawLine.trim().split(',');
-			if (name && widthStr && heightStr && checksum && !isNaN(parseInt(widthStr, 10))) {
-				existingImagesMap.set(name, {
-					width: parseInt(widthStr, 10),
-					height: parseInt(heightStr, 10),
-					checksum
-				});
-			}
-		}
-
-		// TinyUSB has a 512-byte receive staging buffer. Keep the complete Python
-		// paste (wrapper plus payload) comfortably below it; the previous 2 KiB
-		// writes could overrun that buffer before the RP2040 drained it.
-		const chunkSize = 320;
-
 		for (const img of imgs) {
-			const checksum = this.generateChecksum(img.content);
-			if (existingImagesMap.has(img.name)) {
-				const existing = existingImagesMap.get(img.name);
-				if (
-					existing &&
-					existing.width === img.width &&
-					existing.height === img.height &&
-					existing.checksum === checksum
-				) {
-					console.log(`Skipping ${img.name}, hasn't chnaged since last checksum`);
-					continue;
-				}
-			}
-
-			// Upload in chunks: write_image opens a temporary file, append_image
-			// streams more base64 into it, and write_image_end validates and publishes
-			// the finished image plus its manifest entry.
-			const nameLiteral = this.imageNameLiteral(img.name);
-			const totalChunks = Math.ceil(img.content.length / chunkSize);
-			let completedChunks = 0;
-			try {
-				for (let i = 0; i < img.content.length; i += chunkSize) {
-					const chunk = img.content.slice(i, i + chunkSize);
-					const call =
-						i === 0
-							? `ferret.write_image(${nameLiteral}, ${img.width}, ${img.height}, "${chunk}")`
-							: `ferret.append_image(${nameLiteral}, "${chunk}")`;
-					await this.pasteAndRun(`import ferret\n${call}\n`);
-					completedChunks++;
-				}
-
-				await this.pasteAndRun(`import ferret\nferret.write_image_end(${nameLiteral})\n`);
-			} catch (err) {
-				throw new Error(
-					`Failed to upload image "${img.name}" after ${completedChunks}/${totalChunks} chunks: ${err instanceof Error ? err.message : String(err)}`
-				);
-			}
-		}
-
-		for (const name of existingImagesMap.keys()) {
-			if (!imgs.find((img) => img.name === name)) {
-				//delete the image from the device if it is not in the new list
-				const nameLiteral = this.imageNameLiteral(name);
-				await this.pasteAndRun(
-					`import ferret\ntry:\n    ferret.delete_image(${nameLiteral})\nexcept OSError:\n    pass\n`
-				);
-			}
+			await this.uploadBytesToDevice(`/img/${img.name}`, this.base64ToBytes(img.content), `image "${img.name}"`);
 		}
 	}
 
@@ -386,30 +313,55 @@ export class WebSerialConnection {
 		if (!isValidCodeFileName(filename)) {
 			throw new Error(`Code file name "${filename}" is invalid.`);
 		}
-		await this.controlC();
-		await this.delay(100);
-		await this.controlC();
-		await this.delay(100);
-
 		// Encode UTF-8 bytes rather than interpolating source into a Python
 		// literal. This preserves arbitrary quotes, backslashes and Unicode.
-		// A zero-byte file still sends one write call, which truncates old data.
 		const bytes = new TextEncoder().encode(content);
 		if (bytes.length > MAX_CODE_FILE_BYTES) {
 			throw new Error(`Code file "${filename}" exceeds the 16 KiB device limit.`);
 		}
-		const rawChunkSize = 240;
-		const chunks = Math.max(1, Math.ceil(bytes.length / rawChunkSize));
-		for (let chunkIndex = 0; chunkIndex < chunks; chunkIndex++) {
-			const start = chunkIndex * rawChunkSize;
-			const chunk = this.bytesToBase64(bytes.slice(start, start + rawChunkSize));
-			const call =
-				chunkIndex === 0
-					? `ferret.write_file_b64(${JSON.stringify(filename)}, "${chunk}")`
-					: `ferret.append_file_b64(${JSON.stringify(filename)}, "${chunk}")`;
-			await this.pasteAndRun(`import ferret\n${call}\n`);
-		}
+		await this.uploadBytesToDevice(filename, bytes, `code file "${filename}"`);
 	};
+
+	private async uploadBytesToDevice(filename: string, bytes: Uint8Array, description: string) {
+		// 180 is divisible by three, so every non-final chunk is unpadded and its
+		// decoded-byte accounting is exact. The final chunk can be padded safely.
+		const rawChunkSize = 180;
+		let uploadId: number | undefined;
+		try {
+			uploadId = await this.fileIntegerCall(
+				`ferret.file_begin(${JSON.stringify(filename)}, ${bytes.length})`,
+				'file_begin'
+			);
+			let offset = 0;
+			for (let start = 0; start < bytes.length; start += rawChunkSize) {
+				const end = Math.min(start + rawChunkSize, bytes.length);
+				const chunk = this.bytesToBase64(bytes.slice(start, end));
+				const written = await this.fileIntegerCall(
+					`ferret.file_write(${uploadId}, ${offset}, b"${chunk}")`,
+					'file_write'
+				);
+				if (written !== end - start) {
+					throw new Error(
+						`file_write at decoded offset ${offset} returned ${written}; expected ${end - start}`
+					);
+				}
+				offset += written;
+			}
+			await this.pasteAndRun(`import ferret\nferret.file_end(${uploadId})\n`);
+			uploadId = undefined;
+		} catch (err) {
+			if (uploadId !== undefined) {
+				try {
+					await this.pasteAndRun(`import ferret\nferret.file_cancel(${uploadId})\n`);
+				} catch {
+					// Preserve the original device error; cancellation is best effort.
+				}
+			}
+			throw new Error(
+				`Failed to upload ${description}: ${err instanceof Error ? err.message : String(err)}`
+			);
+		}
+	}
 
 	public runProject = async (projectData: ProjectData) => {
 		// Persist every file (including main.py) so `import` statements resolve
