@@ -40,3 +40,7 @@ can use normal terminal utils for this. i use tio in a secondary split screen te
 `tio /dev/cu.usbmodem*`
 
 you will need to install tio with either your linux PM or homebrew
+
+# images
+images are stored in binary rgb565 bytes in /img/{imageName}
+theres a manifest which has line by line information on every image. in the format of "name width height checksum"

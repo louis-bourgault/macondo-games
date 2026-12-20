@@ -71,7 +71,20 @@ int main(void)
     if (err != 0) {
         if (err == LFS_NO_ENT) {
             println("main.py not found");
+            var script_content = "import ferret\n\ndef init():\n    ferret.fill_display(0x0000)\n\n    ferret.draw_text(10,10, \"There's no main.py script,\", 0xFFFF)\n    ferret.draw_text(10,30, \"please create one in the filesystem\", 0xFFFF)\n\n\ndef update():\n    pass\n";
             //TODO: put either a default script there, or put text on the screen saying to put script there
+            lfs_file_t file;
+            int err = lfs_file_open(&lfs, &file, "/main.py", LFS_O_WRONLY | LFS_O_CREAT);
+            if (err != 0) {
+                printf("prob with file: %d\n", err);
+                return 1;
+            }
+            lfs_ssize_t written = lfs_file_write(&lfs, &file, script_content, strlen(script_content));
+            if (written < 0) {
+                printf("prob writing to file: %d\n", written);
+                return 1;
+            }
+            printf("wrote the default main.py");
         }
     } 
     

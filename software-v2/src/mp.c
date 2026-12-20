@@ -64,6 +64,17 @@ static mp_obj_t py_draw_rect(size_t n_args, const mp_obj_t *args)
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(py_draw_rect_obj, 5, 5, py_draw_rect); // 5 args, min 5, max 5
+static mp_obj_t py_draw_text(size_t n_args, const mp_obj_t *args)
+{
+    (void)n_args;
+    int16_t x_val = (int16_t)mp_obj_get_int(args[0]);
+    int16_t y_val = (int16_t)mp_obj_get_int(args[1]);
+    const char *text_value = mp_obj_str_get_str(args[2]);
+    uint16_t c = (uint16_t)mp_obj_get_int(args[3]);
+    draw_text(x_val, y_val, text_value, c);
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(py_draw_text_obj, 4, 4, py_draw_text);
 static mp_obj_t py_button_pressed(mp_obj_t button)
 {
     int btn = mp_obj_get_int(button);
@@ -162,6 +173,7 @@ static const api_fn_t api_fns[] = {
     { "fill_display",         MP_OBJ_FROM_PTR(&py_fill_display_obj) },
     { "draw_pixel",           MP_OBJ_FROM_PTR(&py_draw_pixel_obj) },
     { "draw_rect",            MP_OBJ_FROM_PTR(&py_draw_rect_obj) },
+    { "draw_text",            MP_OBJ_FROM_PTR(&py_draw_text_obj) },
     { "button_pressed",       MP_OBJ_FROM_PTR(&py_button_pressed_obj) },
     { "button_just_pressed",  MP_OBJ_FROM_PTR(&py_button_just_pressed_obj) },
     { "button_just_released", MP_OBJ_FROM_PTR(&py_button_just_released_obj) },
