@@ -2,11 +2,17 @@
 #include "fs.h"
 #include "lfs.h"
 #include <limits.h>
+#include <stdio.h>
+#include <string.h>
+
+#define PROGRAM_PATH_MAX 258
 
 typedef struct {
     bool active;
     uint32_t id;
     lfs_file_t file;
+    char filename[PROGRAM_PATH_MAX];
+    const char *temp_path;
     uint32_t expected_size;
     uint32_t received_size;
     uint8_t base64_quartet[4];
@@ -47,8 +53,77 @@ static int base64_value(uint8_t c) {
 
 static int abort_upload(int error) {
     int close_error = lfs_file_close(&lfs, &upload.file);
+    int remove_error = lfs_remove(&lfs, upload.temp_path);
     upload.active = false;
-    return close_error < 0 ? close_error : error;
+    return close_error < 0 ? close_error : (remove_error < 0 ? remove_error : error);
+}
+
+// Code files live directly in the filesystem root.  Restricting this API to
+// Python identifiers prevents the sync clients from reading or deleting image
+// data, temporary files, or arbitrary LittleFS paths.
+static bool valid_code_filename(const char *filename) {
+    if (filename == NULL || filename[0] == '\0') {
+        return false;
+    }
+    size_t len = strlen(filename);
+    if (len <= 3 || len > 255 || strcmp(filename + len - 3, ".py") != 0) {
+        return false;
+    }
+    for (size_t i = 0; i < len - 3; i++) {
+        char c = filename[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              c == '_' || (i != 0 && c >= '0' && c <= '9'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static int code_path(const char *filename, char *path, size_t capacity) {
+    if (!valid_code_filename(filename) || capacity < strlen(filename) + 2) {
+        return LFS_ERR_INVAL;
+    }
+    path[0] = '/';
+    strcpy(path + 1, filename);
+    return 0;
+}
+
+static bool valid_image_filename(const char *filename) {
+    if (filename == NULL || filename[0] == '\0' || strcmp(filename, ".") == 0 ||
+        strcmp(filename, "..") == 0 || strlen(filename) > 252) {
+        return false;
+    }
+    return strpbrk(filename, "\\\\/:,\r\n") == NULL;
+}
+
+// file_begin is also used for raw RGB565 assets. These use a distinct,
+// non-listable namespace so the Python source manifest and delete operation
+// can never reach them.
+static int upload_path(const char *filename, char *path, size_t capacity,
+                       const char **temp_path, uint32_t *max_size) {
+    if (valid_code_filename(filename)) {
+        if (code_path(filename, path, capacity) < 0) {
+            return LFS_ERR_INVAL;
+        }
+        *temp_path = "/.ferret-upload.tmp";
+        *max_size = PROGRAM_MAX_FILE_SIZE;
+        return 0;
+    }
+    static const char image_prefix[] = "/img/";
+    if (filename != NULL && strncmp(filename, image_prefix, sizeof(image_prefix) - 1) == 0 &&
+        valid_image_filename(filename + sizeof(image_prefix) - 1) &&
+        strlen(filename) + 1 <= capacity) {
+        int err = lfs_mkdir(&lfs, "/img");
+        if (err < 0 && err != LFS_ERR_EXIST) {
+            return err;
+        }
+        strcpy(path, filename);
+        *temp_path = "/img/.ferret-upload.tmp";
+        // The editor restricts dimensions to 240x240 RGB565.
+        *max_size = 240u * 240u * 2u;
+        return 0;
+    }
+    return LFS_ERR_INVAL;
 }
 
 static int write_decoded(const uint8_t *data, size_t length, uint32_t *written_total) {
@@ -62,21 +137,28 @@ static int write_decoded(const uint8_t *data, size_t length, uint32_t *written_t
 }
 
 int file_begin(const char *filename, uint32_t expected_size, uint32_t *upload_id) {
-    if (filename == NULL || filename[0] == '\0' || upload_id == NULL ||
-        expected_size > LFS_FILE_MAX) {
-        return LFS_ERR_INVAL;
-    }
+    char path[PROGRAM_PATH_MAX];
+    const char *temp_path;
+    uint32_t max_size;
     if (upload.active) {
         return LFS_ERR_EXIST;
     }
-
-    int err = lfs_file_open(&lfs, &upload.file, filename,
+    if (upload_id == NULL ||
+        upload_path(filename, path, sizeof(path), &temp_path, &max_size) < 0 ||
+        expected_size > max_size) {
+        return LFS_ERR_INVAL;
+    }
+    // Never truncate the published file until all decoded bytes have arrived.
+    // The only in-progress file is hidden from the Python-file manifest.
+    int err = lfs_file_open(&lfs, &upload.file, temp_path,
                             LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC);
     if (err < 0) {
         return err;
     }
 
     upload.id = allocate_upload_id();
+    strcpy(upload.filename, path);
+    upload.temp_path = temp_path;
     upload.active = true;
     upload.expected_size = expected_size;
     upload.received_size = 0;
@@ -176,10 +258,18 @@ int file_end(uint32_t upload_id) {
     }
     if (upload.base64_quartet_len != 0 ||
         upload.received_size != upload.expected_size) {
-        return LFS_ERR_INVAL;
+        return abort_upload(LFS_ERR_INVAL);
     }
     int err = lfs_file_close(&lfs, &upload.file);
     upload.active = false;
+    if (err < 0) {
+        lfs_remove(&lfs, upload.temp_path);
+        return err;
+    }
+    err = lfs_rename(&lfs, upload.temp_path, upload.filename);
+    if (err < 0) {
+        lfs_remove(&lfs, upload.temp_path);
+    }
     return err;
 }
 
@@ -187,7 +277,49 @@ int file_cancel(uint32_t upload_id) {
     if (!upload.active || upload.id != upload_id) {
         return LFS_ERR_BADF;
     }
-    int err = lfs_file_close(&lfs, &upload.file);
-    upload.active = false;
-    return err;
+    return abort_upload(0);
+}
+
+int file_manifest(char *buffer, size_t capacity) {
+    if (buffer == NULL || capacity == 0) {
+        return LFS_ERR_INVAL;
+    }
+    lfs_dir_t dir;
+    int err = lfs_dir_open(&lfs, &dir, "/");
+    if (err < 0) {
+        return err;
+    }
+
+    size_t used = 0;
+    struct lfs_info info;
+    while ((err = lfs_dir_read(&lfs, &dir, &info)) > 0) {
+        if (info.type != LFS_TYPE_REG || !valid_code_filename(info.name)) {
+            continue;
+        }
+        size_t name_len = strlen(info.name);
+        if (name_len + 1 > capacity - used) {
+            lfs_dir_close(&lfs, &dir);
+            return LFS_ERR_NOSPC;
+        }
+        memcpy(buffer + used, info.name, name_len);
+        used += name_len;
+        buffer[used++] = '\n';
+    }
+    int close_err = lfs_dir_close(&lfs, &dir);
+    if (err < 0) {
+        return err;
+    }
+    if (close_err < 0) {
+        return close_err;
+    }
+    return (int)used;
+}
+
+int file_delete(const char *filename) {
+    char path[PROGRAM_PATH_MAX];
+    int err = code_path(filename, path, sizeof(path));
+    if (err < 0) {
+        return err;
+    }
+    return lfs_remove(&lfs, path);
 }

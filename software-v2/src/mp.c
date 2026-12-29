@@ -4,6 +4,7 @@
 #include "input.h"
 #include "program.h"
 #include "py/runtime.h"
+#include "py/obj.h"
 #include "shared/runtime/pyexec.h"
 #include "shared/runtime/interrupt_char.h"
 #include "pico/stdio.h"
@@ -20,6 +21,8 @@
 
 
 static char heap[32 * 1024];
+bool game_running = true;
+bool restart_requested = false;
 
 // //TODO: change to a filesystem script
 // static const char user_script[] =
@@ -36,6 +39,14 @@ static const char user_script[] =
 
 
 //FUNCTIONS FOR MICROPYTHON TO CALL
+static mp_obj_t py_restart(void)
+{
+    game_running = false;
+    restart_requested = true;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(py_restart_obj, py_restart);
+
 static mp_obj_t py_fill_display(mp_obj_t colour)
 {
     uint16_t c = (uint16_t)mp_obj_get_int(colour);
@@ -165,11 +176,34 @@ static mp_obj_t py_file_cancel(mp_obj_t upload_id_obj)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(py_file_cancel_obj, py_file_cancel);
 
+static char file_manifest_buffer[PROGRAM_MANIFEST_MAX];
+
+static mp_obj_t py_file_manifest(void)
+{
+    int result = file_manifest(file_manifest_buffer, sizeof(file_manifest_buffer));
+    if (result < 0) {
+        mp_raise_OSError(-result);
+    }
+    return mp_obj_new_str(file_manifest_buffer, (size_t)result);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(py_file_manifest_obj, py_file_manifest);
+
+static mp_obj_t py_file_delete(mp_obj_t filename_obj)
+{
+    int result = file_delete(mp_obj_str_get_str(filename_obj));
+    if (result < 0) {
+        mp_raise_OSError(-result);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(py_file_delete_obj, py_file_delete);
+
 
 typedef struct { const char *name; mp_obj_t fn; } api_fn_t;
 typedef struct { const char *name; int value; } api_const_t;
 
 static const api_fn_t api_fns[] = {
+    { "restart",              MP_OBJ_FROM_PTR(&py_restart_obj) },
     { "fill_display",         MP_OBJ_FROM_PTR(&py_fill_display_obj) },
     { "draw_pixel",           MP_OBJ_FROM_PTR(&py_draw_pixel_obj) },
     { "draw_rect",            MP_OBJ_FROM_PTR(&py_draw_rect_obj) },
@@ -181,6 +215,8 @@ static const api_fn_t api_fns[] = {
     { "file_write",           MP_OBJ_FROM_PTR(&py_file_write_obj) },
     { "file_end",             MP_OBJ_FROM_PTR(&py_file_end_obj) },
     { "file_cancel",          MP_OBJ_FROM_PTR(&py_file_cancel_obj) },
+    { "file_manifest",        MP_OBJ_FROM_PTR(&py_file_manifest_obj) },
+    { "file_delete",          MP_OBJ_FROM_PTR(&py_file_delete_obj) },
 };
 
 static const api_const_t api_consts[] = {
@@ -229,7 +265,16 @@ void script_init(void *stack_top)
 }
 
 void script_update(void) {
-    call_py(qstr_from_str("update(0.1)")); //delta seconds hardcoded for now
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t fn = mp_load_global(qstr_from_str("update"));
+        // Delta is expressed in milliseconds.
+        mp_call_function_1(fn, MP_OBJ_NEW_SMALL_INT(100));
+        nlr_pop();
+    } else {
+        game_running = false;
+        mp_obj_print_exception(&mp_plat_print, MP_OBJ_FROM_PTR(nlr.ret_val));
+    }
 }
 
 void script_deinit()
@@ -335,9 +380,11 @@ mp_lexer_t *mp_lexer_new_from_file(qstr filename) {
 // }
 
 void repl_rx_byte(uint8_t c) {
-    if (c == mp_interrupt_char) {
-        mp_sched_keyboard_interrupt(); 
-        return;
+    // MicroPython disables mp_interrupt_char outside REPL execution.
+    // Ctrl-C must still pause the game while the C loop is running.
+    if (c == 0x03) {
+        game_running = false;
+        // Let the event-driven REPL clear its current input and show a prompt.
     }
     if (pyexec_event_repl_process_char(c)) {
         //this means that its been processed by the repl and worked.
@@ -348,6 +395,9 @@ void mp_poll(void){
     int c;
     while ((c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
         repl_rx_byte((uint8_t)c);
+        if (restart_requested) {
+            break;
+        }
     }
     mp_handle_pending(true);
 }
