@@ -62,11 +62,34 @@ framebuf2 - MIT Licenced, https://github.com/peter-l5/framebuf2
 
 codemirror v6 - MIT Licenced, https://code.haverbeke.berlin/codemirror/dev/ 
 
+# All the stuff in this repo
+This repo has a lot of subdirectories, of which not a lot are ones I actually use. All of these make the project look a lot more complicated than it actually is (which to be fair is also pretty complicated) 
+
+## Ones that are in use still
+- `/hardware-v2` - the PCB designs for the new version of hardware.
+- `/img` - just the images for this README
+- `/case` - the 3d printed shell for the design
+- `/serialsend` - a small Go utility to send code files to the new software system
+- `/software-v2` - the newest software system, written in C
+- `/web-editor` - the website for writing code in and flashing the device from
+- `/docs` - an Astro documentation website that i *try* to keep up to date
+
+## Defunct subdirectories
+- `/mini-games` - the v1 of hardware. Still functional, but i'm not working on it any more
+- `/mp-sdk` - an old software system, where I tried to implement all the libraries in pure micropython. it was *really* slow, so i switched to a faster language (tinygo, and then to C)
+- `/software` - the original software. It was written in tinygo. It had a full games system for writing them purely in tinygo, which I thought was designed and worked really well. However, halfway through this I had the idea for scripting it with micropython, so I tried to embed it within, but it got all very complicated since I needed to write C intermediate bindings (there's no way to embed micropython in go otherwise). Also, this was the month that I had a ChatGPT plus trial subscription, so the whole embedding system was written by AI and got so complicated and I couldn't understand anything. This was why I switched to the new C implementation in `/software-v2`
+
+# AI decleration for Hack Club
+- Under Macondo, I made the original firmware system (this is in the /software directory in the project). The Go side of this is mostly hand coded, but anything inside the /embed directory is AI coded. However, this is not the currently used system. This setup was getting very janky, so I moved to the /software-v2 directory, a reimplementation of everything in C. 
+- The software-v2 directory (done in Phantom) is mostly me, at least the bones of it are. The core architecture and stuff was used for me to learn C, so i did it myself. However, some things near the end were making me very frustrated, so I used AI to make some of the bridging system with Micropython, the transfers system from the website to the device, etc.
+- Other things: things like the web editor are a hybrid. The `serialsend` system is pretty much fully AI, since its just a small utility.
+
+
 # Licensing
 
 This project is dual-licensed:
 * **Hardware:** The schematic, PCB layout, and documentation files are licensed under the [CERN Open Hardware Licence v2 - Strongly Reciprocal (CERN-OHL-S-2.0)](./mini-games/LICENSE.txt). If you modify and distribute this hardware, you must share your changes to it. 
-* **Firmware/Software:** All source code is licensed under the [GNU AGPLv3](./LICENSE.txt). You can't copy and distribute a changed version of this without making your modifications public, including distribution by serving a part of this code over a network. [Even if you're Bambu Labs.](https://consumerrights.wiki/w/Bambu_Lab_cease_and_desist_against_OrcaSlicer_fork_developer)
+* **Firmware/Software:** All source code is licensed under the [GNU AGPLv3](./LICENSE.txt). You can't copy and distribute a changed version of this without making your modifications public, including distribution by serving a part of this code over a network. 
 
 # Looking for something?
 Looking for something, like assembly instructions or something else? Please check the link up the top of this readme. 
