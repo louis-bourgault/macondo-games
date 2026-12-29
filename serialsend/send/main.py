@@ -1,7 +1,12 @@
 import ferret
 
+timeSince = 0
+
 def init():
-    ferret.fill_display(0x0000)
+  ferret.fill_display(0xF800)
+  print('Hello World')
 
 def update(delta):
-    ferret.fill_display(0xFF00)
+  global timeSince
+  timeSince += delta
+  print(delta)

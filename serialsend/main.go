@@ -67,8 +67,10 @@ func run() error {
 	if err := port.SetReadTimeout(readTimeout); err != nil {
 		return fmt.Errorf("set serial read timeout: %w", err)
 	}
-	if _, err := port.Write([]byte("\r")); err != nil {
-		return fmt.Errorf("request REPL prompt: %w", err)
+	// Interrupt any running game or partially entered REPL command before
+	// waiting for a clean prompt. A carriage return can execute stale input.
+	if _, err := port.Write([]byte{0x03}); err != nil {
+		return fmt.Errorf("interrupt game and request REPL prompt: %w", err)
 	}
 
 	fmt.Printf("Connected to %s; waiting for MicroPython prompt...\n", portName)
@@ -122,6 +124,9 @@ func run() error {
 		if _, err := device.command(fmt.Sprintf("ferret.file_delete(%s)", strconv.Quote(name))); err != nil {
 			return fmt.Errorf("delete stale device file %q: %w", name, err)
 		}
+	}
+	if _, err := device.command("ferret.restart()"); err != nil {
+		return fmt.Errorf("restart game: %w", err)
 	}
 
 	if len(localFiles) == 0 {

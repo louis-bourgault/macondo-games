@@ -22,6 +22,7 @@
 
 static char heap[32 * 1024];
 bool game_running = true;
+bool restart_requested = false;
 
 // //TODO: change to a filesystem script
 // static const char user_script[] =
@@ -38,6 +39,14 @@ static const char user_script[] =
 
 
 //FUNCTIONS FOR MICROPYTHON TO CALL
+static mp_obj_t py_restart(void)
+{
+    game_running = false;
+    restart_requested = true;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(py_restart_obj, py_restart);
+
 static mp_obj_t py_fill_display(mp_obj_t colour)
 {
     uint16_t c = (uint16_t)mp_obj_get_int(colour);
@@ -194,6 +203,7 @@ typedef struct { const char *name; mp_obj_t fn; } api_fn_t;
 typedef struct { const char *name; int value; } api_const_t;
 
 static const api_fn_t api_fns[] = {
+    { "restart",              MP_OBJ_FROM_PTR(&py_restart_obj) },
     { "fill_display",         MP_OBJ_FROM_PTR(&py_fill_display_obj) },
     { "draw_pixel",           MP_OBJ_FROM_PTR(&py_draw_pixel_obj) },
     { "draw_rect",            MP_OBJ_FROM_PTR(&py_draw_rect_obj) },
@@ -385,6 +395,9 @@ void mp_poll(void){
     int c;
     while ((c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
         repl_rx_byte((uint8_t)c);
+        if (restart_requested) {
+            break;
+        }
     }
     mp_handle_pending(true);
 }

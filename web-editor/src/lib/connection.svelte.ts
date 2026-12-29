@@ -300,13 +300,7 @@ export class WebSerialConnection {
 
 	public saveProjectToDevice = async (projectData: ProjectData) => {
 		await this.syncCodeFiles(projectData);
-		// Boot main.py right away: a soft reset re-runs the boot script, so the
-		// game starts immediately instead of needing a power cycle.
-		await this.controlC();
-		await this.delay(100);
-		await this.controlC();
-		await this.delay(100);
-		await this.controlD();
+		await this.pasteAndRun(`import ferret\nferret.restart()\n`);
 	};
 
 	public writeFileToDevice = async (filename: string, content: string) => {
@@ -364,17 +358,7 @@ export class WebSerialConnection {
 	}
 
 	public runProject = async (projectData: ProjectData) => {
-		// Persist every file (including main.py) so `import` statements resolve
-		// and the boot script has fresh content, then soft-reset: main.py runs
-		// automatically from flash with a fresh namespace.
-		await this.syncCodeFiles(projectData);
-		// Stop anything currently running and land at a clean prompt.
-		await this.controlC();
-		await this.delay(100);
-		await this.controlC();
-		await this.delay(100);
-		// Reboot: the firmware boots /main.py on every soft reset.
-		await this.controlD();
+		await this.saveProjectToDevice(projectData);
 	};
 
 	public log = (msg: string) => {

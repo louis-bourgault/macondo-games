@@ -42,130 +42,16 @@
 	import { lintKeymap } from '@codemirror/lint';
 
 	const libraryCompletions: Completion[] = [
-		{
-			label: 'ferret.fill',
-			type: 'function',
-			detail: '(color: int)',
-			info: 'Fill the whole display with a single RGB565 color, e.g. ferret.rgb_to_565(255, 0, 0) for red.'
-		},
-		{
-			label: 'ferret.fill_rect',
-			type: 'function',
-			detail: '(x, y, width, height, color)',
-			info: 'Draw a filled rectangle in the display buffer.'
-		},
-		{
-			label: 'ferret.pixel',
-			type: 'function',
-			detail: '(x, y, color)',
-			info: 'Set a single pixel in the display buffer.'
-		},
-		{
-			label: 'ferret.present',
-			type: 'function',
-			detail: '()',
-			info: 'Send whatever is in the display buffer to the actual display. Call this after drawing.'
-		},
-		{
-			label: 'ferret.draw_text',
-			type: 'function',
-			detail: '(text, x, y, color)',
-			info: 'Draw text at the given position. Use ferret.measure_text to center it.'
-		},
-		{
-			label: 'ferret.measure_text',
-			type: 'function',
-			detail: '(text) -> (width, height)',
-			info: 'Measure the space text will take up, so you can position or center it.'
-		},
-		{
-			label: 'ferret.rgb_to_565',
-			type: 'function',
-			detail: '(r, g, b) -> int',
-			info: 'Convert an 8-bit-per-channel color to the RGB565 format the display uses.'
-		},
-		{
-			label: 'ferret.draw_image',
-			type: 'function',
-			detail: '(name, x, y)',
-			info: 'Draw an image from the device at (x, y). Its size is read from the image manifest, so sync your images first.'
-		},
-		{
-			label: 'ferret.random_int',
-			type: 'function',
-			detail: '(min, max) -> int',
-			info: 'A random integer in the range [min, max], e.g. ferret.random_int(1, 6) rolls a die.'
-		},
-		{
-			label: 'ferret.input_update',
-			type: 'function',
-			detail: '()',
-			info: 'Update the input state. Call this once per frame before checking buttons.'
-		},
-		{
-			label: 'ferret.input_is_pressed',
-			type: 'function',
-			detail: '(button: str) -> bool',
-			info: 'Check if a button is currently held down. Call ferret.input_update() first. Buttons: "A", "B", "UP", "DOWN", "LEFT", "RIGHT", "START", "EXIT".'
-		},
-		{
-			label: 'ferret.input_was_just_pressed',
-			type: 'function',
-			detail: '(button: str) -> bool',
-			info: 'Check if a button was pressed since the last call to ferret.input_update(). Call ferret.input_update() first. Buttons: "A", "B", "UP", "DOWN", "LEFT", "RIGHT", "START", "EXIT".'
-		},
-		{
-			label: 'ferret.input_was_just_released',
-			type: 'function',
-			detail: '(button: str) -> bool',
-			info: 'Check if a button was released since the last call to ferret.input_update(). Call ferret.input_update() first. Buttons: "A", "B", "UP", "DOWN", "LEFT", "RIGHT", "START", "EXIT".'
-		}
-		/*
-		// Internal ferret API used by the editor (save/sync) — not for student
-		// code, so kept out of the completions. Uncomment to bring them back.
-		{
-			label: 'ferret.write_file',
-			type: 'function',
-			detail: '(path, content)',
-			info: 'Write a file to the device flash (used by the editor when saving, but handy for things like saving a high score).'
-		},
-		{
-			label: 'ferret.append_file',
-			type: 'function',
-			detail: '(path, content)',
-			info: 'Append content to a file on the device flash. Create it first with ferret.write_file.'
-		},
-		{
-			label: 'ferret.image_manifest',
-			type: 'function',
-			detail: '() -> str',
-			info: 'List the images stored on the device, one "name,width,height,checksum" per line. Used by the editor when syncing images.'
-		},
-		{
-			label: 'ferret.delete_image',
-			type: 'function',
-			detail: '(name)',
-			info: 'Remove an image from the device flash. Raises OSError if it does not exist.'
-		},
-		{
-			label: 'ferret.write_image',
-			type: 'function',
-			detail: '(name, width, height, base64_chunk)',
-			info: 'Start uploading an image as base64 (used by the editor). Finish with ferret.write_image_end.'
-		},
-		{
-			label: 'ferret.append_image',
-			type: 'function',
-			detail: '(name, base64_chunk)',
-			info: 'Add more base64 characters to an in-progress image upload (used by the editor).'
-		},
-		{
-			label: 'ferret.write_image_end',
-			type: 'function',
-			detail: '(name)',
-			info: 'Validate and save a finished image upload (used by the editor).'
-		}
-		*/
+		{ label: 'ferret.fill_display', type: 'function', detail: '(color)', info: 'Fill the display buffer with an RGB565 color.' },
+		{ label: 'ferret.draw_pixel', type: 'function', detail: '(x, y, color)', info: 'Set a pixel in the display buffer.' },
+		{ label: 'ferret.draw_rect', type: 'function', detail: '(x0, y0, x1, y1, color)', info: 'Draw a rectangle using two corners and an RGB565 color.' },
+		{ label: 'ferret.draw_text', type: 'function', detail: '(x, y, text, color)', info: 'Draw text at the given position in an RGB565 color.' },
+		{ label: 'ferret.button_pressed', type: 'function', detail: '(button) -> bool', info: 'Check whether a button is held. Pass a ferret.BTN_* constant.' },
+		{ label: 'ferret.button_just_pressed', type: 'function', detail: '(button) -> bool', info: 'Check whether a button was just pressed.' },
+		{ label: 'ferret.button_just_released', type: 'function', detail: '(button) -> bool', info: 'Check whether a button was just released.' },
+		...['A', 'B', 'X', 'Y', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'MENU'].map((button) => ({
+			label: `ferret.BTN_${button}`, type: 'constant', info: `Button identifier for ${button}.`
+		}))
 	];
 
 	function libraryCompletionSource(context: CompletionContext): CompletionResult | null {

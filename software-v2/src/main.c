@@ -124,6 +124,12 @@ int main(void)
     while (true)
     {
         mp_poll();
+        if (restart_requested) {
+            restart_requested = false;
+            script_deinit();
+            game_running = true;
+            script_init(&stack_top);
+        }
         input_update();
         if (game_running) {
             script_update();
