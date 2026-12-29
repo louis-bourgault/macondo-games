@@ -4,6 +4,7 @@
 #include "input.h"
 #include "program.h"
 #include "py/runtime.h"
+#include "py/obj.h"
 #include "shared/runtime/pyexec.h"
 #include "shared/runtime/interrupt_char.h"
 #include "pico/stdio.h"
@@ -20,6 +21,7 @@
 
 
 static char heap[32 * 1024];
+bool game_running = true;
 
 // //TODO: change to a filesystem script
 // static const char user_script[] =
@@ -253,7 +255,16 @@ void script_init(void *stack_top)
 }
 
 void script_update(void) {
-    call_py(qstr_from_str("update(0.1)")); //delta seconds hardcoded for now
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_t fn = mp_load_global(qstr_from_str("update"));
+        // Delta is expressed in milliseconds.
+        mp_call_function_1(fn, MP_OBJ_NEW_SMALL_INT(100));
+        nlr_pop();
+    } else {
+        game_running = false;
+        mp_obj_print_exception(&mp_plat_print, MP_OBJ_FROM_PTR(nlr.ret_val));
+    }
 }
 
 void script_deinit()
@@ -359,9 +370,11 @@ mp_lexer_t *mp_lexer_new_from_file(qstr filename) {
 // }
 
 void repl_rx_byte(uint8_t c) {
-    if (c == mp_interrupt_char) {
-        mp_sched_keyboard_interrupt(); 
-        return;
+    // MicroPython disables mp_interrupt_char outside REPL execution.
+    // Ctrl-C must still pause the game while the C loop is running.
+    if (c == 0x03) {
+        game_running = false;
+        // Let the event-driven REPL clear its current input and show a prompt.
     }
     if (pyexec_event_repl_process_char(c)) {
         //this means that its been processed by the repl and worked.

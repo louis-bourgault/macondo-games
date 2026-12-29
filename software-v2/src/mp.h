@@ -1,6 +1,9 @@
 #ifndef MP
 #define MP
 
+#include <stdbool.h>
+extern bool game_running;
+
 void script_init(void *stack_top);
 void script_deinit();
 void script_update();

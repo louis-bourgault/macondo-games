@@ -3,6 +3,13 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PICO_SDK_PATH="${PICO_SDK_PATH:-"$HOME/src/pico-sdk"}"
+# Homebrew's compiler package can be installed without newlib headers. Prefer
+# the complete Arm GNU Toolchain when it is available, while allowing callers
+# to select another toolchain explicitly.
+ARM_GCC_BIN="${ARM_GCC_BIN:-/Applications/ArmGNUToolchain/15.2.rel1/arm-none-eabi/bin}"
+if [[ ! -x "$ARM_GCC_BIN/arm-none-eabi-gcc" ]]; then
+    ARM_GCC_BIN="$(dirname "$(command -v arm-none-eabi-gcc || true)")"
+fi
 
 if [[ ! -f "$PICO_SDK_PATH/external/pico_sdk_import.cmake" ]]; then
     echo "Pico SDK not found at: $PICO_SDK_PATH"
@@ -12,7 +19,7 @@ fi
 
 export PICO_SDK_PATH
 
-for tool in cmake ninja arm-none-eabi-gcc; do
+for tool in cmake ninja "$ARM_GCC_BIN/arm-none-eabi-gcc" "$ARM_GCC_BIN/arm-none-eabi-g++"; do
     if ! command -v "$tool" >/dev/null; then
         echo "Missing tool: $tool"
         exit 1
@@ -30,7 +37,10 @@ build_target() {
     cmake -S "$ROOT" -B "$build_dir" -G Ninja \
         "-DPICO_SDK_PATH=$PICO_SDK_PATH" \
         "-DPICO_BOARD=$board" \
-        "-DPICO_PLATFORM=$platform"
+        "-DPICO_PLATFORM=$platform" \
+        "-DCMAKE_C_COMPILER=$ARM_GCC_BIN/arm-none-eabi-gcc" \
+        "-DCMAKE_CXX_COMPILER=$ARM_GCC_BIN/arm-none-eabi-g++" \
+        "-DCMAKE_ASM_COMPILER=$ARM_GCC_BIN/arm-none-eabi-gcc"
 
     cmake --build "$build_dir"
 }
@@ -40,4 +50,6 @@ build_target rp2040 ferretboard rp2040
 
 cd "$ROOT/build-rp2040"
 
-picotool load -f -x ferret.uf2
+if [[ "${FLASH:-0}" == "1" ]]; then
+    picotool load -f -x ferret.uf2
+fi

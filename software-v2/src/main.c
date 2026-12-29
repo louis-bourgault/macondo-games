@@ -9,6 +9,7 @@
 #include "pico/flash.h"
 #include "hardware/flash.h"   // flash_range_erase
 #include "hardware/sync.h" 
+#include <string.h>
 
 int main(void)
 {
@@ -67,15 +68,20 @@ int main(void)
 
     // lfs_file_close(&lfs, &file);
 
-    int err := lfs_stat(&lfs, "/main.py", NULL);
-    if (err != 0) {
-        if (err == LFS_NO_ENT) {
-            println("main.py not found");
-            var script_content = "import ferret\n\ndef init():\n    ferret.fill_display(0x0000)\n\n    ferret.draw_text(10,10, \"There's no main.py script,\", 0xFFFF)\n    ferret.draw_text(10,30, \"please create one in the filesystem\", 0xFFFF)\n\n\ndef update():\n    pass\n";
+    struct lfs_info main_info;
+    int err = lfs_stat(&lfs, "/main.py", &main_info);
+    if (err < 0) {
+        if (err == LFS_ERR_NOENT) {
+            printf("main.py not found\n");
+            static const char script_content[] =
+                "import ferret\n\ndef init():\n    ferret.fill_display(0x0000)\n\n"
+                "    ferret.draw_text(10,10, \"There's no main.py script,\", 0xFFFF)\n"
+                "    ferret.draw_text(10,30, \"please create one in the filesystem\", 0xFFFF)\n"
+                "\n\ndef update(delta):\n    pass\n";
             //TODO: put either a default script there, or put text on the screen saying to put script there
             lfs_file_t file;
-            int err = lfs_file_open(&lfs, &file, "/main.py", LFS_O_WRONLY | LFS_O_CREAT);
-            if (err != 0) {
+            err = lfs_file_open(&lfs, &file, "/main.py", LFS_O_WRONLY | LFS_O_CREAT);
+            if (err < 0) {
                 printf("prob with file: %d\n", err);
                 return 1;
             }
@@ -84,7 +90,15 @@ int main(void)
                 printf("prob writing to file: %d\n", written);
                 return 1;
             }
-            printf("wrote the default main.py");
+            err = lfs_file_close(&lfs, &file);
+            if (err < 0) {
+                printf("prob closing file: %d\n", err);
+                return 1;
+            }
+            printf("wrote the default main.py\n");
+        } else {
+            printf("prob checking main.py: %d\n", err);
+            return 1;
         }
     } 
     
@@ -111,7 +125,9 @@ int main(void)
     {
         mp_poll();
         input_update();
-        script_update();
+        if (game_running) {
+            script_update();
+        }
         display_present();
         sleep_ms(100);
     }
