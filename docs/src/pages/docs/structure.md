@@ -8,8 +8,9 @@ category: "general"
 ## File structure
 
 ## Project Structure
-- /software - all software for the Go game system and the current embedded MicroPython firmware
-- /software/cmd/embed - the current Go-hosts-MicroPython firmware and its build system
+- /software - all software for the (now legacy) Go game system and the current embedded MicroPython firmware
+- /software/cmd/embed - the Go-hosts-MicroPython firmware and its build system
+- /software-v2 - the CURRENT software, in which C hosts Micropython.
 - /mini-games - The kicad project and files for the version one hardware
 - /hardware-v2 - The kicad project and files for the version two RP2350 hardware, which is still in development. Its JLC files are under /hardware-v2/jlcpcb/production_files.
 - /case - files for making the cases. Version one and version two are in their own subdirectories.

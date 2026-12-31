@@ -26,7 +26,7 @@ The version two KiCad project can be found in ```/hardware-v2```, and its case f
 ## Controls
 The system has a basic d-pad, as well as A and B buttons as the primary controls. There are also two buttons (called Start and Exit in software) for other purposes, but it is better to not use them as primary game controls since they are smaller and more annoying to access.
 
-For the WASM version, these are mapped to:
+For the WASM version (on the legacy system), these are mapped to:
 | Button | Key |
 | ------ | --- |
 | D-Pad  | WASD |
@@ -41,7 +41,9 @@ The RP2040 has its hardware constraints, although most games will fit very comfo
 Another constraint that I discovered through working on this is that the RP2040 does not have a FPU (floating point unit). This means that it takes a ton of cpu cycles to do any float division and multiplication, so we need to make sure to stay with integers for as much as possible.
 This is a problem for maths visualisations like the Mandelbrot and Julia set, which probably will not run very well, if at all, on the actual device unless optimised further.
 
-The flash storage is 16MB. The current embedded MicroPython firmware reserves the last 8MB for its LittleFS filesystem, with the first 8MB left for the firmware. There is plenty of overall flash for this kind of project, but individual MicroPython source files and images have smaller limits that are explained in the MicroPython reference.
+These constraints are being helped in version 2, in which we will upgrade from the rp2040 to the rp2350. This gives us 520KB of RAM, about double what we had previously, which will let us cache a ton of images. It also has a FPU unlike the RP2040, which may be useful for some games.
+
+The flash storage is 16MB. 
 
 ## This website
 This website is made with Astro, and no external libraries, and can be found in the ```/docs``` folder of the repository.

@@ -2,7 +2,7 @@
 layout: '../../layouts/DocsLayout.astro'
 title: 'MicroPython SDK - Embedded Reference'
 draft: false
-category: "mp"
+category: "mpv2"
 ---
 
 The firmware exposes a single ```ferret``` module with all drawing, input and

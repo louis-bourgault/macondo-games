@@ -2,7 +2,7 @@
 layout: '../../layouts/DocsLayout.astro'
 title: 'MicroPython SDK (new) - About'
 draft: false
-category: "mp"
+category: "mpv2"
 ---
 
 The current MicroPython SDK is the main scripting system for the console. You write your code in the web editor at ```/web-editor``` in the repository, which is deployed at [editor.louisbourgault.com](https://editor.louisbourgault.com).

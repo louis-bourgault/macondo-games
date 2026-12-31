@@ -5,8 +5,9 @@ const visibleDocs = docs.filter((doc: any) => !doc.frontmatter.draft)
 
 const categories = [
   { key: "general", label: "General" },
-  { key: "go", label: "Go" },
-  { key: "mp", label: "MicroPython" },
+  { key: "mp", label: "Micropython SDK (Current)"},
+  { key: "go", label: "Go SDK (Legacy)" },
+  { key: "mpv2", label: "v2 Micropython SDK (Deprecated)" },
   { key: "ogmp", label: "Legacy MicroPython SDK"}
 ]
 

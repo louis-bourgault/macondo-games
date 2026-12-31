@@ -2,7 +2,7 @@
 layout: '../../layouts/DocsLayout.astro'
 title: 'Building the current MicroPython SDK'
 draft: false
-category: "mp"
+category: "mpv2"
 ---
 
 Disclosure for Hack Club purposes: this piece of documentation is partially AI written. There are ongoing revision attempts to make this more understandable and human written. Anything after commit `a9fa7ea` is completely human written
