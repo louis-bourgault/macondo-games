@@ -93,7 +93,50 @@ static bool valid_image_filename(const char *filename) {
         strcmp(filename, "..") == 0 || strlen(filename) > 252) {
         return false;
     }
-    return strpbrk(filename, "\\\\/:,\r\n") == NULL;
+    for (size_t i = 0; filename[i] != '\0'; i++) {
+        char c = filename[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-' ||
+              (i != 0 && c == '.'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static int invalidate_manifest(void) {
+    int err = lfs_remove(&lfs, PROGRAM_MANIFEST_PATH);
+    return err == LFS_ERR_NOENT ? 0 : err;
+}
+
+// Count published assets, including files left over from an interrupted sync.
+static int count_assets_in(const char *path, bool images, unsigned *count) {
+    lfs_dir_t dir;
+    int err = lfs_dir_open(&lfs, &dir, path);
+    if (err == LFS_ERR_NOENT) return 0;
+    if (err < 0) return err;
+    struct lfs_info info;
+    while ((err = lfs_dir_read(&lfs, &dir, &info)) > 0) {
+        if (info.type == LFS_TYPE_REG &&
+            (images ? strcmp(info.name, ".ferret-upload.tmp") != 0 : valid_code_filename(info.name))) {
+            (*count)++;
+        }
+    }
+    int close_err = lfs_dir_close(&lfs, &dir);
+    return err < 0 ? err : close_err;
+}
+
+static int check_asset_limit(const char *path) {
+    struct lfs_info info;
+    int err = lfs_stat(&lfs, path, &info);
+    if (err == 0) return 0;
+    if (err != LFS_ERR_NOENT) return err;
+    unsigned count = 0;
+    err = count_assets_in("/", false, &count);
+    if (err < 0) return err;
+    err = count_assets_in("/img", true, &count);
+    if (err < 0) return err;
+    return count >= MAX_MANIFEST_ENTRIES ? LFS_ERR_NOSPC : 0;
 }
 
 // file_begin is also used for raw RGB565 assets. These use a distinct,
@@ -101,6 +144,13 @@ static bool valid_image_filename(const char *filename) {
 // can never reach them.
 static int upload_path(const char *filename, char *path, size_t capacity,
                        const char **temp_path, uint32_t *max_size) {
+    if (filename != NULL && strcmp(filename, PROGRAM_MANIFEST_PATH) == 0 &&
+        strlen(filename) + 1 <= capacity) {
+        strcpy(path, filename);
+        *temp_path = "/.ferret-upload.tmp";
+        *max_size = PROGRAM_MANIFEST_MAX;
+        return 0;
+    }
     if (valid_code_filename(filename)) {
         if (code_path(filename, path, capacity) < 0) {
             return LFS_ERR_INVAL;
@@ -147,6 +197,10 @@ int file_begin(const char *filename, uint32_t expected_size, uint32_t *upload_id
         upload_path(filename, path, sizeof(path), &temp_path, &max_size) < 0 ||
         expected_size > max_size) {
         return LFS_ERR_INVAL;
+    }
+    if (strcmp(path, PROGRAM_MANIFEST_PATH) != 0) {
+        int err = check_asset_limit(path);
+        if (err < 0) return err;
     }
     // Never truncate the published file until all decoded bytes have arrived.
     // The only in-progress file is hidden from the Python-file manifest.
@@ -266,6 +320,13 @@ int file_end(uint32_t upload_id) {
         lfs_remove(&lfs, upload.temp_path);
         return err;
     }
+    if (strcmp(upload.filename, PROGRAM_MANIFEST_PATH) != 0) {
+        err = invalidate_manifest();
+        if (err < 0) {
+            lfs_remove(&lfs, upload.temp_path);
+            return err;
+        }
+    }
     err = lfs_rename(&lfs, upload.temp_path, upload.filename);
     if (err < 0) {
         lfs_remove(&lfs, upload.temp_path);
@@ -284,35 +345,20 @@ int file_manifest(char *buffer, size_t capacity) {
     if (buffer == NULL || capacity == 0) {
         return LFS_ERR_INVAL;
     }
-    lfs_dir_t dir;
-    int err = lfs_dir_open(&lfs, &dir, "/");
-    if (err < 0) {
-        return err;
+    lfs_file_t file;
+    int err = lfs_file_open(&lfs, &file, PROGRAM_MANIFEST_PATH, LFS_O_RDONLY);
+    if (err == LFS_ERR_NOENT) return 0;
+    if (err < 0) return err;
+    lfs_soff_t size = lfs_file_size(&lfs, &file);
+    if (size < 0 || (size_t)size > capacity) {
+        lfs_file_close(&lfs, &file);
+        return size < 0 ? (int)size : LFS_ERR_NOSPC;
     }
-
-    size_t used = 0;
-    struct lfs_info info;
-    while ((err = lfs_dir_read(&lfs, &dir, &info)) > 0) {
-        if (info.type != LFS_TYPE_REG || !valid_code_filename(info.name)) {
-            continue;
-        }
-        size_t name_len = strlen(info.name);
-        if (name_len + 1 > capacity - used) {
-            lfs_dir_close(&lfs, &dir);
-            return LFS_ERR_NOSPC;
-        }
-        memcpy(buffer + used, info.name, name_len);
-        used += name_len;
-        buffer[used++] = '\n';
-    }
-    int close_err = lfs_dir_close(&lfs, &dir);
-    if (err < 0) {
-        return err;
-    }
-    if (close_err < 0) {
-        return close_err;
-    }
-    return (int)used;
+    lfs_ssize_t read = lfs_file_read(&lfs, &file, buffer, (lfs_size_t)size);
+    err = lfs_file_close(&lfs, &file);
+    if (read < 0) return (int)read;
+    if (err < 0) return err;
+    return read == size ? (int)read : LFS_ERR_IO;
 }
 
 int file_delete(const char *filename) {
@@ -321,5 +367,7 @@ int file_delete(const char *filename) {
     if (err < 0) {
         return err;
     }
+    err = invalidate_manifest();
+    if (err < 0) return err;
     return lfs_remove(&lfs, path);
 }

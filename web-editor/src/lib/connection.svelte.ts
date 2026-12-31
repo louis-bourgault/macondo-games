@@ -1,4 +1,8 @@
 import type { ProjectData, ImageFile } from './types';
+import {
+	crc32, MANIFEST_PATH, MAX_FILENAME_BYTES, MAX_MANIFEST_ENTRIES, parseManifest, serializeManifest, validImageName,
+	validateManifestCount, type Manifest
+} from './manifest';
 
 const MAX_IMAGE_WIDTH = 240;
 const MAX_IMAGE_HEIGHT = 240;
@@ -6,7 +10,7 @@ const MAX_CODE_FILE_BYTES = 16 * 1024;
 const CODE_FILE_NAME = /^[A-Za-z_][A-Za-z0-9_]*\.py$/;
 
 export function isValidCodeFileName(name: string): boolean {
-	return name.length <= 255 && CODE_FILE_NAME.test(name);
+	return name.length <= MAX_FILENAME_BYTES && CODE_FILE_NAME.test(name);
 }
 
 export class WebSerialConnection {
@@ -87,10 +91,7 @@ export class WebSerialConnection {
 		for (const img of imgs) {
 			if (
 				!img.name ||
-				new TextEncoder().encode(img.name).length > 252 ||
-				/[\\/:,\r\n]/.test(img.name) ||
-				img.name === '.' ||
-				img.name === '..'
+				!validImageName(img.name)
 			) {
 				throw new Error(`Image name "${img.name}" is invalid.`);
 			}
@@ -127,6 +128,7 @@ export class WebSerialConnection {
 	}
 
 	private validateCodeFiles(projectData: ProjectData) {
+		this.validateProjectCount(projectData);
 		const names = new Set<string>();
 		for (const file of projectData.codeFiles) {
 			if (!isValidCodeFileName(file.name)) {
@@ -144,6 +146,12 @@ export class WebSerialConnection {
 		}
 		if (!names.has('main.py')) {
 			throw new Error('The project must contain main.py.');
+		}
+	}
+
+	private validateProjectCount(projectData: ProjectData) {
+		if (projectData.codeFiles.length + projectData.images.length > MAX_MANIFEST_ENTRIES) {
+			throw new Error(`A maximum of ${MAX_MANIFEST_ENTRIES} files and images is allowed.`);
 		}
 	}
 
@@ -170,29 +178,21 @@ export class WebSerialConnection {
 		return Number(match[1]);
 	}
 
-	private async getDeviceCodeFiles(): Promise<Set<string>> {
-		const begin = '__FERRET_CODE_FILES_BEGIN__';
-		const end = '__FERRET_CODE_FILES_END__';
+	private async getDeviceManifest(): Promise<Manifest> {
+		const begin = '__FERRET_MANIFEST_BEGIN__';
+		const end = '__FERRET_MANIFEST_END__';
 		const response = await this.pasteAndRun(
 			`import ferret\nprint("${begin}")\nprint(ferret.file_manifest(), end="")\nprint("${end}")\n`
 		);
-		// Paste mode echoes the source, so use the final marker pair emitted by
-		// the executed program rather than the same text in the echoed source.
 		const start = response.lastIndexOf(begin);
 		const finish = response.lastIndexOf(end);
-		if (start < 0 || finish < start) {
-			throw new Error('device returned an unreadable code-file manifest');
-		}
-		const files = new Set<string>();
-		for (const rawName of response.slice(start + begin.length, finish).split(/\r?\n/)) {
-			const name = rawName.trim();
-			if (!name) continue;
-			if (!isValidCodeFileName(name) || files.has(name)) {
-				throw new Error('device returned an invalid code-file manifest');
-			}
-			files.add(name);
-		}
-		return files;
+		if (start < 0 || finish < start) throw new Error('Device returned an unreadable manifest.');
+		return parseManifest(response.slice(start + begin.length, finish));
+	}
+
+	private async publishManifest(manifest: Manifest) {
+		const bytes = new TextEncoder().encode(serializeManifest(manifest));
+		await this.uploadBytesToDevice(MANIFEST_PATH, bytes, 'manifest');
 	}
 
 	private async syncCodeFiles(projectData: ProjectData) {
@@ -201,29 +201,54 @@ export class WebSerialConnection {
 		await this.delay(100);
 		await this.controlC();
 		await this.delay(100);
-		const existingFiles = await this.getDeviceCodeFiles();
-
+		const manifest = await this.getDeviceManifest();
+		const previous = manifest.files;
+		manifest.files = new Map();
+		const uploads: typeof projectData.codeFiles = [];
 		for (const file of projectData.codeFiles) {
-			await this.writeFileToDevice(file.name, file.content);
+			const bytes = new TextEncoder().encode(file.content);
+			const entry = { size: bytes.length, crc32: crc32(bytes) };
+			manifest.files.set(file.name, entry);
+			const old = previous.get(file.name);
+			if (!old || old.size !== entry.size || old.crc32 !== entry.crc32) uploads.push(file);
 		}
-
-		const wantedFiles = new Set(projectData.codeFiles.map((file) => file.name));
-		for (const filename of existingFiles) {
-			if (!wantedFiles.has(filename)) {
-				await this.pasteAndRun(`import ferret\nferret.file_delete(${JSON.stringify(filename)})\n`);
-			}
+		validateManifestCount(manifest);
+		const deletions = [...previous.keys()].filter((name) => !manifest.files.has(name));
+		if (!uploads.length && !deletions.length) return;
+		// Delete first so replacing an asset also works at the combined limit.
+		for (const name of deletions) {
+			await this.pasteAndRun(`import ferret\nferret.file_delete(${JSON.stringify(name)})\n`);
 		}
+		for (const file of uploads) await this.writeFileToDevice(file.name, file.content);
+		await this.publishManifest(manifest);
 	}
 
-	public async syncImages(imgs: ImageFile[]) {
+	public async syncImages(projectData: ProjectData) {
+		this.validateProjectCount(projectData);
+		const imgs = projectData.images;
 		this.validateImages(imgs);
 		await this.controlC();
 		await this.delay(100);
 		await this.controlC();
 		await this.delay(100);
+		const manifest = await this.getDeviceManifest();
+		const uploads: ImageFile[] = [];
 		for (const img of imgs) {
+			const entry = {
+				width: img.width, height: img.height, crc32: crc32(this.base64ToBytes(img.content))
+			};
+			const old = manifest.images.get(img.name);
+			if (!old || old.width !== entry.width || old.height !== entry.height || old.crc32 !== entry.crc32) {
+				uploads.push(img);
+			}
+			manifest.images.set(img.name, entry);
+		}
+		validateManifestCount(manifest);
+		if (!uploads.length) return;
+		for (const img of uploads) {
 			await this.uploadBytesToDevice(`/img/${img.name}`, this.base64ToBytes(img.content), `image "${img.name}"`);
 		}
+		await this.publishManifest(manifest);
 	}
 
 	public init = async () => {

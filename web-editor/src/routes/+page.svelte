@@ -17,6 +17,7 @@
 	let outputelement: HTMLPreElement | null = $state(null);
 	let editor: Editor | null = $state(null);
 	import { type ProjectData } from '$lib/types';
+	import { MAX_FILENAME_BYTES, validImageName } from '$lib/manifest';
 	import ImageEditor from '$lib/components/ImageEditor.svelte';
 	import {
 		FilePlus,
@@ -46,7 +47,7 @@
 			return;
 		}
 		try {
-			await connection.syncImages(projectData.images);
+			await connection.syncImages(projectData);
 		} catch (err) {
 			console.error('image sync failed', err);
 			alert(`Image sync failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -74,7 +75,7 @@
 		return projectData.images.some((img, i) => i !== excludeIndex && img.name === name);
 	}
 	function imageNameIsValid(name: string) {
-		return name !== '' && name !== '.' && name !== '..' && !/[\\/:,\r\n]/.test(name);
+		return validImageName(name);
 	}
 	function fileNameExists(name: string, excludeIndex: number | null = null) {
 		return projectData.codeFiles.some((f, i) => i !== excludeIndex && f.name === name);
@@ -82,7 +83,7 @@
 	function fileNameError(name: string) {
 		return isValidCodeFileName(name)
 			? ''
-			: 'Use a Python identifier ending in .py, for example player.py.';
+			: `Use a Python identifier ending in .py, up to ${MAX_FILENAME_BYTES} bytes including the extension.`;
 	}
 
 	// dialogs
@@ -224,7 +225,7 @@
 			projectData.codeFiles[renameTarget.index].name = name;
 		} else {
 			if (!imageNameIsValid(name)) {
-				renameError = 'Image names cannot contain /, \\, :, commas, or new lines.';
+				renameError = `Use up to ${MAX_FILENAME_BYTES} bytes of letters, numbers, underscores, hyphens or dots. Start with a letter, number, underscore or hyphen.`;
 				return;
 			}
 			if (imageNameExists(name, renameTarget.index)) {
@@ -587,7 +588,7 @@
 				<Dialog.Header>
 					<Dialog.Title>New Image</Dialog.Title>
 					<Dialog.Description>
-						Name must be unique. Dimensions up to {MAX_IMAGE_DIM}×{MAX_IMAGE_DIM}.
+						Use a unique name up to {MAX_FILENAME_BYTES} bytes with letters, numbers, underscores, hyphens or dots. Dimensions up to {MAX_IMAGE_DIM}×{MAX_IMAGE_DIM}.
 					</Dialog.Description>
 				</Dialog.Header>
 				<form onsubmit={createNewImage} class="flex flex-col gap-2">

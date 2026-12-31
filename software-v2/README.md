@@ -27,7 +27,7 @@ if we make a rectangle larger - chain reaction, see if some other
 ## Filesystem uploads
 
  `file_begin(filename, expected_size)`, `file_write(upload_id, offset, data)`, `file_end(upload_id)`, `file_cancel(upload_id)`, `file_manifest()`, and `file_delete(filename)` are in the ferret module.
- File names are bare root-level Python identifiers ending in `.py` (for example, `main.py`). `file_manifest()` returns those names, one per line. Uploads are transactional: a new file replaces the old one only after a successful `file_end`; cancellation and malformed/incomplete uploads discard their temporary data.
+ File names are bare root-level Python identifiers ending in `.py` (for example, `main.py`). `file_manifest()` returns the stored editor manifest, or an empty string if none exists. Uploads are transactional: a new file replaces the old one only after a successful `file_end`; cancellation and malformed/incomplete uploads discard their temporary data.
  `data` must be a bytes buffer containing base64. you can do this with b"your_base64" in the python thingy
  
  base64 sets of 4 may span calls. `offset` and `expected_size` count decoded file bytes, and `file_write` returns the number of decoded bytes written (which can be zero if the chunk only contains an incomplete quartet).
@@ -48,6 +48,25 @@ can use normal terminal utils for this. i use tio in a secondary split screen te
 
 you will need to install tio with either your linux PM or homebrew
 
-# images
-images are stored in binary rgb565 bytes in /img/{imageName}
-theres a manifest which has line by line information on every image. in the format of "name width height checksum"
+# Editor manifest
+
+Images are stored as raw RGB565 bytes in `/img/<name>`. The clients store
+the shared manifest at `/.editor-manifest.txt` using the upload API.
+
+```text
+v1
+F main.py 1248 8a31f2c0
+I player 16 16 91c4e8a2
+```
+
+`F` entries contain the filename, UTF-8 byte length and CRC32. `I` entries
+contain the image name, width, height and CRC32 of the raw RGB565 bytes.
+Checksums use IEEE CRC32 as eight lowercase hexadecimal digits. Image names
+contain ASCII letters, digits, underscores, hyphens or dots, and cannot start
+with a dot. The combined limit is 32 assets, excluding the manifest.
+
+Clients calculate checksums. The firmware invalidates the manifest before
+committing an asset change or deletion. Clients publish a new manifest after
+successful sync. If the manifest is missing, sync uploads the requested assets
+again. After upgrading or an interrupted sync, sync images again to restore
+their manifest entries.

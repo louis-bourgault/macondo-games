@@ -107,22 +107,41 @@ func run() error {
 		localFiles[entry.Name()] = data
 	}
 
-	existingFiles, err := device.fileManifest()
+	manifest, err := device.fileManifest()
 	if err != nil {
-		return fmt.Errorf("read device file manifest: %w", err)
+		return fmt.Errorf("read device manifest: %w", err)
 	}
-
+	previous := manifest.files
+	manifest.files = make(map[string]fileEntry)
+	uploads := make(map[string][]byte)
 	for name, data := range localFiles {
-		if err := device.sendFile(name, data); err != nil {
-			return fmt.Errorf("send %q: %w", name, err)
+		entry := fileEntry{len(data), checksum(data)}
+		manifest.files[name] = entry
+		if old, ok := previous[name]; !ok || old != entry {
+			uploads[name] = data
 		}
 	}
-	for name := range existingFiles {
+	if len(manifest.files)+len(manifest.images) > maxManifestEntries {
+		return fmt.Errorf("a maximum of %d files and images is allowed", maxManifestEntries)
+	}
+	changed := len(uploads) > 0
+	for name := range previous {
 		if _, wanted := localFiles[name]; wanted {
 			continue
 		}
 		if _, err := device.command(fmt.Sprintf("ferret.file_delete(%s)", strconv.Quote(name))); err != nil {
 			return fmt.Errorf("delete stale device file %q: %w", name, err)
+		}
+		changed = true
+	}
+	for name, data := range uploads {
+		if err := device.sendFile(name, data); err != nil {
+			return fmt.Errorf("send %q: %w", name, err)
+		}
+	}
+	if changed {
+		if err := device.sendFile(manifestPath, []byte(manifest.text())); err != nil {
+			return fmt.Errorf("publish manifest: %w", err)
 		}
 	}
 	if _, err := device.command("ferret.restart()"); err != nil {
@@ -138,7 +157,7 @@ func run() error {
 }
 
 func validCodeFileName(name string) bool {
-	if !strings.HasSuffix(name, ".py") || len(name) <= len(".py") || len(name) > 255 {
+	if !strings.HasSuffix(name, ".py") || len(name) <= len(".py") || len(name) > maxFilenameBytes {
 		return false
 	}
 	for i, c := range name[:len(name)-len(".py")] {
@@ -246,35 +265,21 @@ func (r *repl) integerCommand(command string) (int, error) {
 	return 0, fmt.Errorf("could not read integer result from REPL:\n%s", strings.TrimSpace(output))
 }
 
-// fileManifest uses line-delimited bare filenames. The delimiters make this
-// robust against the REPL echoing the command itself.
-func (r *repl) fileManifest() (map[string]struct{}, error) {
+// fileManifest reads the editor's shared text manifest. Markers distinguish
+// the returned text from the command echoed by the REPL.
+func (r *repl) fileManifest() (manifest, error) {
 	const begin = "__SERIALSEND_MANIFEST_BEGIN__"
 	const end = "__SERIALSEND_MANIFEST_END__"
 	output, err := r.command(fmt.Sprintf("print(%s); print(ferret.file_manifest(), end=''); print(%s)", strconv.Quote(begin), strconv.Quote(end)))
 	if err != nil {
-		return nil, err
+		return manifest{}, err
 	}
 	start := strings.LastIndex(output, begin)
 	finish := strings.LastIndex(output, end)
 	if start < 0 || finish < start {
-		return nil, fmt.Errorf("unreadable manifest response: %q", output)
+		return manifest{}, fmt.Errorf("unreadable manifest response: %q", output)
 	}
-	files := make(map[string]struct{})
-	for _, line := range strings.Split(output[start+len(begin):finish], "\n") {
-		name := strings.TrimSpace(line)
-		if name == "" {
-			continue
-		}
-		if !validCodeFileName(name) {
-			return nil, fmt.Errorf("manifest contains invalid filename %q", name)
-		}
-		if _, duplicate := files[name]; duplicate {
-			return nil, fmt.Errorf("manifest contains duplicate filename %q", name)
-		}
-		files[name] = struct{}{}
-	}
-	return files, nil
+	return parseManifest(output[start+len(begin) : finish])
 }
 
 func (r *repl) sendFile(name string, data []byte) (resultErr error) {
